@@ -1,0 +1,55 @@
+name: 🚧 Check npm package
+
+on:
+  workflow_call:
+    inputs:
+      lint-config-ref:
+        description: Optional revision for the unpublished lint preset
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: '0'
+  TSRS_FAST: '0'
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 🧹 Lint
+            task: ci:lint
+          - name: 🧪 Unit tests
+            task: ci:test
+          - name: 📦 Packed consumers
+            task: test:package
+
+    steps:
+      - name: ⛙ Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 🧱 Install
+        uses: dvcol/ci-tools/actions/setup@dvcol/shared-ci
+        with:
+          lint-config-ref: ${{ inputs.lint-config-ref }}
+
+      # ================= 🧪 Checks =================
+      - name: ${{ matrix.name }}
+        run: pnpm exec turbo run ${{ matrix.task }}
+
+      - name: 📝 Validate the squash commit title
+        if: matrix.task == 'ci:lint' && github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" > "$RUNNER_TEMP/title"
+          pnpm exec turbo run lint:commitlint -- --edit "$RUNNER_TEMP/title"
