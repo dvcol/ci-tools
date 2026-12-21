@@ -20,3 +20,47 @@ jobs:
 
       - name: 🧹 Check GitHub Actions syntax
         uses: docker://rhysd/actionlint:1.7.12
+
+
+  # ================= 🏷️ Version ci-tools itself =================
+  tag:
+    name: 🏷️ Tag shared automation
+    needs: lint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: ci-tools-tags
+      cancel-in-progress: false
+    steps:
+      - name: ⛙ Read the current main branch and full history
+        id: main
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+
+      # The action runs on Node 24. semantic-release 26 requires Node 26.
+      - name: 🔎 Calculate the next version from conventional commits
+        # Skip reruns of older builds and checks overtaken by a newer push.
+        if: steps.main.outputs.commit == github.sha
+        uses: cycjimmy/semantic-release-action@v8
+        id: version
+        with:
+          semantic_version: '25.0.9'
+          extra_plugins: conventional-changelog-conventionalcommits@10.4.3
+          dry_run: true
+
+      # Only the two aliases can move. A collision on the full tag rejects all three updates.
+      - name: 🏷️ Push the exact version and both aliases atomically
+        if: steps.version.outputs.new_release_version != '' && steps.version.outputs.new_release_git_head == github.sha
+        env:
+          TAG: ${{ steps.version.outputs.new_release_git_tag }}
+          MAJOR: v${{ steps.version.outputs.new_release_major_version }}
+          MINOR: v${{ steps.version.outputs.new_release_major_version }}.${{ steps.version.outputs.new_release_minor_version }}
+        run: >-
+          git push --atomic origin
+          "$GITHUB_SHA:refs/tags/$TAG"
+          "+$GITHUB_SHA:refs/tags/$MINOR"
+          "+$GITHUB_SHA:refs/tags/$MAJOR"

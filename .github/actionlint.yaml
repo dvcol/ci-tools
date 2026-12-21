@@ -1,0 +1,8 @@
+# GitHub.com supplies both properties on reusable jobs. actionlint 1.7.12
+# predates them. Limit this exception to the two lookups in the callers.
+paths:
+  ".github/workflows/package.yml":
+    ignore: &workflow-context
+      - '^property "workflow_(repository|sha)" is not defined in object type \{check_run_id:'
+  ".github/workflows/release.yml":
+    ignore: *workflow-context
