@@ -36,8 +36,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Local actions normally resolve in the caller's checkout.
+      - name: ⛙ Load setup from this workflow's revision
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-tools
+          sparse-checkout: /actions/setup/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: 🧱 Install
-        uses: dvcol/ci-tools/actions/setup@dvcol/shared-ci
+        uses: ./.ci-tools/actions/setup
         with:
           lint-config-ref: ${{ inputs.lint-config-ref }}
 
