@@ -5,8 +5,10 @@ Shared GitHub workflows and actions for Node and pnpm projects. The setup action
 | Entry point | Purpose |
 | --- | --- |
 | `actions/setup` | Install pinned tools and frozen dependencies. Optionally build a specific lint preset revision. |
+| `actions/semver` | Preview the version from the caller’s Conventional Commits and reachable tags. |
+| `actions/verify-package` | Compare the tested npm archive with the manifest and exact stable tag. |
 | `.github/workflows/package.yml` | Check the pull request title and run the caller's Turbo lint, unit and packed consumer tasks. |
-| `.github/workflows/release.yml` | Run an approved manual release from main, check the candidate and create the GitHub tag and release. |
+| `.github/workflows/release.yml` | Calculate the version for a manual release from main, check the candidate and create the GitHub tag and release. |
 
 ## Choose a version
 
@@ -36,6 +38,19 @@ The caller supplies Turbo tasks `ci:lint`, `ci:test`, `lint:commitlint` and `tes
 
 ## Release a package
 
-Use a manual workflow with a choice input of `first`, `patch`, `minor` or `major`. Pass it as `version` and grant `contents: write` only to the release job. Protect the caller's `github` environment. Start with a manifest at `1.0.0` and choose `first` once. The caller supplies `release` using commit-and-tag-version and `release:changelog` using extract-changelog-release. The workflow returns the annotated tag for an optional separate npm workflow in the calling repository.
+Use a manual workflow on `main` and grant `contents: write` only to its release job. The caller must include the [commit analyzer configuration](.releaserc.json) and supply `release` using commit-and-tag-version and `release:changelog` using extract-changelog-release. The same rules used for ci-tools select an exact version from Git history, even when the manifest already contains the next version. Start new packages at `1.0.0`.
 
-Public and private repositories can use the same workflows. The shared jobs use the caller's token and require no personal access token. Keep publishing credentials and npm approval in the calling repository.
+```yaml
+on: workflow_dispatch
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: dvcol/ci-tools/.github/workflows/release.yml@v2.0.0
+```
+
+Version 2 removes the `version` input. Use `lint-config-ref` for the unpublished preset or `local-setup: true` to install through the caller's `.github/actions/setup` action. A successful GitHub release returns its annotated `tag`. An empty result means the caller must skip npm dispatch.
+
+Keep npm publication in the caller's `publish.yml` workflow. Before uploading the tested archive, run `dvcol/ci-tools/actions/verify-package@v2.0.0` with its path as the `archive` input. Grant `id-token: write` only to the separate publishing job. Bind the npm trusted publisher to that repository, workflow and `npm` environment.
+
+Public and private callers can use the same workflows. Restrict the `github` environment to `main` and `npm` to version tags. Manual dispatch is sufficient for a sole maintainer. Revisit required reviewers when opening contributions.
