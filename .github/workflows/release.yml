@@ -3,10 +3,10 @@ name: 📦 Release npm package
 on:
   workflow_call:
     inputs:
-      version:
-        description: Select first for 1.0.0, then patch, minor or major
-        type: string
-        required: true
+      local-setup:
+        description: Use the caller's .github/actions/setup for additional linked dependencies
+        type: boolean
+        default: false
       lint-config-ref:
         description: Optional revision for the unpublished lint preset
         type: string
@@ -29,62 +29,70 @@ jobs:
       HUSKY: '0'
       TSRS_FAST: '0'
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
+      tag: ${{ steps.created.outcome == 'success' && steps.next.outputs.tag || '' }}
     steps:
-      - name: ⛙ Checkout approved revision
+      - name: ⛙ Checkout main with all release tags
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       # Local actions normally resolve in the caller's checkout.
-      - name: ⛙ Load setup from this workflow's revision
+      - name: ⛙ Load tools from this workflow's revision
         uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .ci-tools
-          sparse-checkout: /actions/setup/
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: 🧱 Install
+        if: ${{ !inputs.local-setup }}
         uses: ./.ci-tools/actions/setup
         with:
           lint-config-ref: ${{ inputs.lint-config-ref }}
 
+      - name: 🧱 Install with the caller's setup
+        if: inputs.local-setup
+        uses: ./.github/actions/setup
+
+      # Keep the caller's dependency graph independent of the release tooling.
+      - name: 🧱 Install locked versioning tools
+        run: pnpm --dir .ci-tools install --ignore-workspace --frozen-lockfile --prod --ignore-scripts
+
       # ================= 🏷️ Version and changelog =================
-      - name: 🏷️ Configure release author
+      - name: 🔎 Calculate the next version from conventional commits
+        id: next
+        run: node .ci-tools/version.ts
+
+      - name: 🏷️ Commit the calculated version and extract its release notes
+        if: &release steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+          TAG: ${{ steps.next.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: 🏷️ Keep the initial manifest version
-        if: inputs.version == 'first'
-        run: pnpm run release --first-release
-
-      - name: 🏷️ Increment a released package
-        if: inputs.version != 'first'
-        env:
-          INCREMENT: ${{ inputs.version }}
-        run: pnpm run release --release-as "$INCREMENT"
-
-      - name: 📝 Extract the new release notes
-        id: version
-        run: |
-          git tag --points-at HEAD --list 'v*' --format='tag=%(refname:short)' >> "$GITHUB_OUTPUT"
+          pnpm run release --release-as "$VERSION"
+          git describe --exact-match --match "$TAG" HEAD
           pnpm --silent run release:changelog > "$RUNNER_TEMP/notes.md"
 
       # ================= 📦 Validate and publish to GitHub =================
       - name: 🧪 Check the versioned package
+        if: *release
+        env:
+          RELEASE_REF: refs/tags/${{ steps.next.outputs.tag }}
         run: pnpm exec turbo run ci:lint ci:test test:package
 
       - name: ⛙ Push the commit and its tag together
+        if: *release
         env:
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ steps.next.outputs.tag }}
         run: git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
 
       - name: 📦 Create the GitHub release
+        id: created
+        if: *release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ steps.next.outputs.tag }}
         run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

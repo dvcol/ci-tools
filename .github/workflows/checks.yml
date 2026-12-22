@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   lint:
-    name: 🧹 Validate workflows and actions
+    name: 🧪 Validate workflows and actions
     runs-on: ubuntu-latest
     steps:
       - name: ⛙ Checkout
@@ -21,6 +21,14 @@ jobs:
       - name: 🧹 Check GitHub Actions syntax
         uses: docker://rhysd/actionlint:1.7.12
 
+      - name: 🧱 Install locked tools
+        uses: ./actions/setup
+
+      - name: 🧹 Type check
+        run: pnpm run lint:type
+
+      - name: 🧪 Test release version selection
+        run: pnpm test
 
   # ================= 🏷️ Version ci-tools itself =================
   tag:
@@ -41,24 +49,22 @@ jobs:
           ref: refs/heads/main
           fetch-depth: 0
 
-      # The action runs on Node 24. semantic-release 26 requires Node 26.
+      - name: 🧱 Install locked tools
+        uses: ./actions/setup
+
       - name: 🔎 Calculate the next version from conventional commits
         # Skip reruns of older builds and checks overtaken by a newer push.
         if: steps.main.outputs.commit == github.sha
-        uses: cycjimmy/semantic-release-action@v8
         id: version
-        with:
-          semantic_version: '25.0.9'
-          extra_plugins: conventional-changelog-conventionalcommits@10.4.3
-          dry_run: true
+        run: node version.ts
 
       # Only the two aliases can move. A collision on the full tag rejects all three updates.
       - name: 🏷️ Push the exact version and both aliases atomically
-        if: steps.version.outputs.new_release_version != '' && steps.version.outputs.new_release_git_head == github.sha
+        if: steps.version.outputs.tag != ''
         env:
-          TAG: ${{ steps.version.outputs.new_release_git_tag }}
-          MAJOR: v${{ steps.version.outputs.new_release_major_version }}
-          MINOR: v${{ steps.version.outputs.new_release_major_version }}.${{ steps.version.outputs.new_release_minor_version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          MAJOR: ${{ steps.version.outputs.major }}
+          MINOR: ${{ steps.version.outputs.minor }}
         run: >-
           git push --atomic origin
           "$GITHUB_SHA:refs/tags/$TAG"
