@@ -27,7 +27,7 @@ jobs:
       - name: 🧹 Type check
         run: pnpm run lint:type
 
-      - name: 🧪 Rehearse version selection and archive checks
+      - name: 🧪 Test release version selection
         run: pnpm test
 
   # ================= 🏷️ Version ci-tools itself =================

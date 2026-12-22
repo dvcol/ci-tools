@@ -56,7 +56,7 @@ jobs:
         uses: ./.github/actions/setup
 
       # Keep the caller's dependency graph independent of the release tooling.
-      - name: 🧱 Install locked release tools
+      - name: 🧱 Install locked versioning tools
         run: pnpm --dir .ci-tools install --ignore-workspace --frozen-lockfile --prod --ignore-scripts
 
       # ================= 🏷️ Version and changelog =================
@@ -72,13 +72,15 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          .ci-tools/node_modules/.bin/commit-and-tag-version --preset conventionalcommits --release-as "$VERSION"
+          pnpm run release --release-as "$VERSION"
           git describe --exact-match --match "$TAG" HEAD
-          .ci-tools/node_modules/.bin/extract-changelog-release > "$RUNNER_TEMP/notes.md"
+          pnpm --silent run release:changelog > "$RUNNER_TEMP/notes.md"
 
       # ================= 📦 Validate and publish to GitHub =================
       - name: 🧪 Check the versioned package
         if: *release
+        env:
+          RELEASE_REF: refs/tags/${{ steps.next.outputs.tag }}
         run: pnpm exec turbo run ci:lint ci:test test:package
 
       - name: ⛙ Push the commit and its tag together

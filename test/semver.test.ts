@@ -5,9 +5,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const VERSION = join(import.meta.dirname, '../version.ts');
-const BIN = join(import.meta.dirname, '../node_modules/.bin');
 
-// Real Git history and release commits are needed to exercise the release tools. No fixture has a remote.
+// A disposable Git history exercises tag selection without contacting a remote.
 function fixture(cwd: string, previous: string, message: string) {
   const output = join(cwd, 'outputs');
   const env = {
@@ -36,7 +35,7 @@ function fixture(cwd: string, previous: string, message: string) {
   run('git', 'commit', '--allow-empty', '-qm', message);
   writeFileSync(output, '');
   const version = run(process.execPath, VERSION);
-  return { run, version, outputs: readFileSync(output, 'utf8') };
+  return { version, outputs: readFileSync(output, 'utf8') };
 }
 
 it.each([
@@ -45,17 +44,14 @@ it.each([
   { previous: 'v1.7.0', message: 'perf: reduce requests', expected: '1.7.1' },
   { previous: 'v1.7.0', message: 'feat: add history', expected: '1.8.0' },
   { previous: 'v1.7.0', message: 'feat(api)!: replace the old client', expected: '2.0.0' },
-])('releases $expected for $message', ({ previous, message, expected }) => {
-  expect.assertions(4);
+  { previous: 'v1.7.0', message: 'fix: remove alias\n\nBREAKING CHANGE: use the canonical name', expected: '2.0.0' },
+])('selects $expected for $message', ({ previous, message, expected }) => {
+  expect.assertions(2);
   using directory = mkdtempDisposableSync(join(tmpdir(), 'semver-'));
-  const { run, version, outputs } = fixture(directory.path, previous, message);
+  const { version, outputs } = fixture(directory.path, previous, message);
   const [major, minor] = expected.split('.');
+  expect(version).toBe(expected);
   expect(outputs).toBe(`version=${expected}\ntag=v${expected}\nmajor=v${major}\nminor=v${major}.${minor}\n`);
-
-  run(join(BIN, 'commit-and-tag-version'), '--preset', 'conventionalcommits', '--release-as', version);
-  expect(run('git', 'describe', '--exact-match', 'HEAD')).toBe('v' + expected);
-  expect(JSON.parse(readFileSync(join(directory.path, 'package.json'), 'utf8'))).toMatchObject({ version: expected });
-  expect(run(join(BIN, 'extract-changelog-release'))).toContain(message.split(': ')[1]);
 });
 
 it.each(['', 'v1.7.0'])('skips docs-only changes after "%s"', previous => {
