@@ -3,7 +3,7 @@
 - Keep shared automation generic. The calling repository owns its release trigger, environment restrictions and npm identity. Keep secrets out of composite inputs.
 - Write repository scripts and test logic in TypeScript. Run them directly with the pinned Node version. Use package scripts, hook launchers and workflow steps to invoke tools. Keep branching, parsing, file manipulation and validation out of shell commands.
 - Use version tags for public actions. Use the review branch only for integration tests before the first release.
-- Check workflows with actionlint. Test changes with a caller before promoting a new version. Never dispatch a release to test a change.
+- Use the pinned Node and pnpm versions. Install with `pnpm install --frozen-lockfile`. Run `pnpm run lint:actions`, `pnpm run lint:type` and `pnpm test`. Test changes with a caller before promoting a new version. Only create test tags in disposable local repositories. Never dispatch a release to test a change.
 
 ## Choosing between conflicting rules
 

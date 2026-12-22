@@ -37,44 +37,44 @@ jobs:
           fetch-depth: 0
 
       # Local actions normally resolve in the caller's checkout.
-      - name: ⛙ Load actions from this workflow's revision
+      - name: ⛙ Load tools from this workflow's revision
         uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .ci-tools
-          sparse-checkout: |
-            /actions/setup/
-            /actions/semver/
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: 🔎 Calculate the next version from conventional commits
-        id: next
-        uses: ./.ci-tools/actions/semver
-
       - name: 🧱 Install
-        if: steps.next.outputs.version != '' && steps.next.outputs.head == github.sha && !inputs.local-setup
+        if: ${{ !inputs.local-setup }}
         uses: ./.ci-tools/actions/setup
         with:
           lint-config-ref: ${{ inputs.lint-config-ref }}
 
       - name: 🧱 Install with the caller's setup
-        if: steps.next.outputs.version != '' && steps.next.outputs.head == github.sha && inputs.local-setup
+        if: inputs.local-setup
         uses: ./.github/actions/setup
 
+      # Keep the caller's dependency graph independent of the release tooling.
+      - name: 🧱 Install locked release tools
+        run: pnpm --dir .ci-tools install --ignore-workspace --frozen-lockfile --prod --ignore-scripts
+
       # ================= 🏷️ Version and changelog =================
+      - name: 🔎 Calculate the next version from conventional commits
+        id: next
+        run: node .ci-tools/version.ts
+
       - name: 🏷️ Commit the calculated version and extract its release notes
-        if: &release steps.next.outputs.version != '' && steps.next.outputs.head == github.sha
+        if: &release steps.next.outputs.version != ''
         env:
           VERSION: ${{ steps.next.outputs.version }}
           TAG: ${{ steps.next.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          pnpm run release --release-as "$VERSION"
+          .ci-tools/node_modules/.bin/commit-and-tag-version --preset conventionalcommits --release-as "$VERSION"
           git describe --exact-match --match "$TAG" HEAD
-          pnpm --silent run release:changelog > "$RUNNER_TEMP/notes.md"
+          .ci-tools/node_modules/.bin/extract-changelog-release > "$RUNNER_TEMP/notes.md"
 
       # ================= 📦 Validate and publish to GitHub =================
       - name: 🧪 Check the versioned package

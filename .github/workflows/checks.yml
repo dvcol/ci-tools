@@ -21,21 +21,14 @@ jobs:
       - name: 🧹 Check GitHub Actions syntax
         uses: docker://rhysd/actionlint:1.7.12
 
-      - name: 🏗️ Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26.15.1'
-          package-manager-cache: false
+      - name: 🧱 Install locked tools
+        uses: ./actions/setup
 
-      - name: 🏗️ Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: '12.30.1'
+      - name: 🧹 Type check
+        run: pnpm run lint:type
 
       - name: 🧪 Rehearse version selection and archive checks
-        run: >-
-          pnpm --package=vitest@5.1.2 --package=semantic-release@25.0.9
-          --package=conventional-changelog-conventionalcommits@10.4.3 dlx vitest run
+        run: pnpm test
 
   # ================= 🏷️ Version ci-tools itself =================
   tag:
@@ -56,19 +49,22 @@ jobs:
           ref: refs/heads/main
           fetch-depth: 0
 
+      - name: 🧱 Install locked tools
+        uses: ./actions/setup
+
       - name: 🔎 Calculate the next version from conventional commits
         # Skip reruns of older builds and checks overtaken by a newer push.
         if: steps.main.outputs.commit == github.sha
         id: version
-        uses: ./actions/semver
+        run: node version.ts
 
       # Only the two aliases can move. A collision on the full tag rejects all three updates.
       - name: 🏷️ Push the exact version and both aliases atomically
-        if: steps.version.outputs.version != '' && steps.version.outputs.head == github.sha
+        if: steps.version.outputs.tag != ''
         env:
           TAG: ${{ steps.version.outputs.tag }}
-          MAJOR: v${{ steps.version.outputs.major }}
-          MINOR: v${{ steps.version.outputs.major }}.${{ steps.version.outputs.minor }}
+          MAJOR: ${{ steps.version.outputs.major }}
+          MINOR: ${{ steps.version.outputs.minor }}
         run: >-
           git push --atomic origin
           "$GITHUB_SHA:refs/tags/$TAG"
